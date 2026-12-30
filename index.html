@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sri Sathya Sai District Police | New Criminal Laws - 60 & 90 Days Cases</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+
+  <!-- Top Header -->
+  <header class="top-bar">
+    <div class="brand-area">
+      <div class="dist-sub">SRI SATHYA SAI DISTRICT POLICE</div>
+      <h1>NEW CRIMINAL LAWS - 60 &amp; 90 DAYS CASES</h1>
+    </div>
+    <div class="top-controls">
+      <div class="as-on-box">
+        <label for="as-on-date">As on</label>
+        <input type="date" id="as-on-date" value="2026-12-30" />
+      </div>
+      <button class="btn-admin" id="open-admin-btn">Admin</button>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <!-- Primary & Sub Tabs -->
+    <div class="tabs-row">
+      <div class="primary-pill-group">
+        <button class="p-tab active" data-mode="60">60 Days Cases</button>
+        <button class="p-tab" data-mode="90">90 Days Cases</button>
+        <button class="p-tab" data-mode="GRAVE">UI - Grave/Non Grave</button>
+      </div>
+
+      <div class="sub-tabs-group" id="sub-tabs-container"></div>
+    </div>
+
+    <!-- Filters & Action Buttons Row -->
+    <div class="toolbar-row">
+      <div class="filters-left">
+        <button class="btn-outline" id="btn-back">&larr; Back</button>
+
+        <div class="filter-field">
+          <label for="sel-sd">Sub-division</label>
+          <select id="sel-sd">
+            <option value="ALL">All</option>
+          </select>
+        </div>
+
+        <div class="filter-field">
+          <label for="sel-ps">Police station</label>
+          <select id="sel-ps">
+            <option value="ALL">All</option>
+          </select>
+        </div>
+
+        <div class="filter-field" id="search-box-wrap">
+          <label for="txt-search">Search</label>
+          <input type="text" id="txt-search" placeholder="FIR no / section" />
+        </div>
+
+        <button class="btn-outline" id="btn-reset">Reset</button>
+      </div>
+
+      <div class="actions-right">
+        <button class="btn-outline" id="btn-dl-excel">Download Excel</button>
+        <button class="btn-outline" id="btn-dl-all">Download all reports</button>
+        <button class="btn-outline" id="btn-print">Print / PDF</button>
+      </div>
+    </div>
+
+    <!-- Main Report Card -->
+    <section class="report-card">
+      <div class="report-title" id="report-heading">
+        NEW CRIMINAL LAWS - 60 DAYS INVESTIGATION CASES - UI CASES &gt;60 DAYS AS ON 30-12-2026
+      </div>
+
+      <div class="case-count-bar">
+        <span id="record-count-label">0 case(s)</span>
+        <span id="scope-label">District: Sri Sathya Sai (5 Sub-Divisions • 40 PS)</span>
+      </div>
+
+      <div class="table-container" id="table-container"></div>
+
+      <div class="pager" id="pager-bar">
+        <span id="page-summary">Showing 0 to 0 of 0 entries</span>
+        <div class="pager-btns">
+          <button id="btn-prev">Previous</button>
+          <span id="page-num-text">Page 1 / 1</span>
+          <button id="btn-next">Next</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Admin Modal for Updating Excel Data -->
+  <div class="modal-backdrop" id="admin-modal">
+    <div class="modal-box">
+      <h3>Admin Panel — Update NCL Excel Data</h3>
+      <p>
+        Upload latest <strong>NCL 60Days.xlsx</strong> and/or <strong>NCL 90 Days.xlsx</strong> files to preview updated counts immediately and download a fresh <code>data.js</code> file to replace in GitHub.
+      </p>
+      <div class="admin-field">
+        <label>Upload 60 Days NCL Excel (.xlsx)</label>
+        <input type="file" id="admin-file-60" accept=".xlsx,.xls" />
+      </div>
+      <div class="admin-field">
+        <label>Upload 90 Days NCL Excel (.xlsx)</label>
+        <input type="file" id="admin-file-90" accept=".xlsx,.xls" />
+      </div>
+      <div id="admin-status" style="font-size:12.5px; color:#15803d; font-weight:600;"></div>
+      <div class="modal-actions">
+        <button class="btn-outline" id="close-admin-btn">Close</button>
+        <button class="btn-primary" id="admin-process-btn">Load &amp; Download data.js</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./data.js"></script>
+  <script>
+    // NCL_DATA row format: [0:cat('60'|'90'), 1:sd, 2:code, 3:ps, 4:fir, 5:dt('DD/MM/YYYY'), 6:acts, 7:st, 8:cs]
+    let mode = '60';       // '60' | '90' | 'GRAVE'
+    let subTab = 'GT';     // 'ABSTRACT' | 'DUE7' | 'LT' | 'MID' | 'GT' | 'ALL' | 'GRAVE_ALL' | 'NON_GRAVE'
+    let selSD = 'ALL';
+    let selPS = 'ALL';
+    let searchTxt = '';
+    let page = 1;
+    const perPage = 100;
+
+    const asOnInput = document.getElementById('as-on-date');
+    const selSdEl = document.getElementById('sel-sd');
+    const selPsEl = document.getElementById('sel-ps');
+    const txtSearchEl = document.getElementById('txt-search');
+
+    // Grave offence BNS/Special Act matcher
+    const GRAVE_REGEX = /\b(103|105|109|110|111|140|64|65|66|70|80|309|310|311|312|POCSO|SC ST|NDPS|ARMS|EXPL)\b/i;
+
+    function parseDMY(str) {
+      if (!str) return null;
+      const parts = str.split('/');
+      if (parts.length !== 3) return null;
+      const d = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10) - 1;
+      const y = parseInt(parts[2], 10);
+      return new Date(y, m, d);
+    }
+
+    function formatDMY(isoStr) {
+      if (!isoStr) return '';
+      const [y, m, d] = isoStr.split('-');
+      return `${d}-${m}-${y}`;
+    }
+
+    function getAsOnDateObj() {
+      const val = asOnInput.value || DEFAULT_AS_ON;
+      const [y, m, d] = val.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function calcDaysDuration(firDtStr) {
+      const firDate = parseDMY(firDtStr);
+      if (!firDate) return 0;
+      const asOn = getAsOnDateObj();
+      const diffMs = asOn.getTime() - firDate.getTime();
+      return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+    }
+
+    // Populate Sub-Division dropdown
+    Object.keys(SUBDIV_META).forEach(sd => {
+      const opt = document.createElement('option');
+      opt.value = sd;
+      opt.textContent = `${sd} (${SUBDIV_META[sd].code})`;
+      selSdEl.appendChild(opt);
+    });
+
+    function refreshPsDropdown() {
+      selPsEl.innerHTML = '<option value="ALL">All</option>';
+      const list = selSD === 'ALL'
+        ? Object.values(SUBDIV_META).flatMap(x => x.ps)
+        : (SUBDIV_META[selSD]?.ps || []);
+      list.forEach(ps => {
+        const opt = document.createElement('option');
+        opt.value = ps;
+        opt.textContent = ps;
+        selPsEl.appendChild(opt);
+      });
+    }
+    refreshPsDropdown();
+
+    function getModeBaseRows() {
+      const asOn = getAsOnDateObj();
+      let list = [];
+      if (mode === '60' || mode === '90') {
+        list = NCL_DATA.filter(r => r[0] === mode);
+      } else {
+        // UI - Grave/Non Grave across 60 & 90 UI cases
+        list = NCL_DATA.filter(r => r[7] === 'UI');
+      }
+      // Filter out FIRs registered after selected As-On date and attach computed days
+      const enriched = [];
+      for (let i = 0; i < list.length; i++) {
+        const r = list[i];
+        const fDate = parseDMY(r[5]);
+        if (fDate && fDate > asOn) continue;
+        const days = calcDaysDuration(r[5]);
+        enriched.push({ r, days });
+      }
+      return enriched;
+    }
+
+    function filterByGeo(items) {
+      return items.filter(item => {
+        if (selSD !== 'ALL' && item.r[1] !== selSD) return false;
+        if (selPS !== 'ALL' && item.r[3] !== selPS) return false;
+        return true;
+      });
+    }
+
+    function classifyBucket(item, m) {
+      const isUI = item.r[7] === 'UI';
+      const d = item.days;
+      if (m === '60') {
+        return {
+          isUI,
+          due7: isUI && d >= 53 && d <= 60,
+          lt: isUI && d < 45,
+          mid: isUI && d >= 45 && d <= 60,
+          gt: isUI && d > 60
+        };
+      } else {
+        return {
+          isUI,
+          due7: isUI && d >= 83 && d <= 90,
+          lt: isUI && d < 75,
+          mid: isUI && d >= 75 && d <= 90,
+          gt: isUI && d > 90
+        };
+      }
+    }
+
+    function renderSubTabs(geoItems) {
+      const container = document.getElementById('sub-tabs-container');
+      container.innerHTML = '';
+
+      if (mode === '60' || mode === '90') {
+        const limit = mode === '60' ? 60 : 90;
+        const low = mode === '60' ? 45 : 75;
+        let cDue7 = 0, cLt = 0, cMid = 0, cGt = 0, cAll = geoItems.length;
+
+        geoItems.forEach(it => {
+          const b = classifyBucket(it, mode);
+          if (b.due7) cDue7++;
+          if (b.lt) cLt++;
+          if (b.mid) cMid++;
+          if (b.gt) cGt++;
+        });
+
+        const defs = [
+          { id: 'ABSTRACT', label: 'Abstract', count: null },
+          { id: 'DUE7', label: 'Due within 7 days', count: cDue7 },
+          { id: 'LT', label: `UI < ${low} days`, count: cLt },
+          { id: 'MID', label: `UI ${low}–${limit} days`, count: cMid },
+          { id: 'GT', label: `UI > ${limit} days`, count: cGt },
+          { id: 'ALL', label: 'All cases', count: cAll }
+        ];
+
+        defs.forEach(d => {
+          const btn = document.createElement('button');
+          btn.className = 's-tab' + (subTab === d.id ? ' active' : '');
+          btn.innerHTML = d.count === null
+            ? d.label
+            : `${d.label} <span class="pill-cnt">${d.count}</span>`;
+          btn.onclick = () => {
+            subTab = d.id;
+            page = 1;
+            render();
+          };
+          container.appendChild(btn);
+        });
+      } else {
+        let cGrave = 0, cNonGrave = 0;
+        geoItems.forEach(it => {
+          if (GRAVE_REGEX.test(it.r[6])) cGrave++;
+          else cNonGrave++;
+        });
+        const defs = [
+          { id: 'ABSTRACT', label: 'Abstract', count: null },
+          { id: 'GRAVE_ONLY', label: 'Grave UI Cases', count: cGrave },
+          { id: 'NON_GRAVE', label: 'Non-Grave UI Cases', count: cNonGrave },
+          { id: 'ALL', label: 'All UI Cases', count: geoItems.length }
+        ];
+        defs.forEach(d => {
+          const btn = document.createElement('button');
+          btn.className = 's-tab' + (subTab === d.id ? ' active' : '');
+          btn.innerHTML = d.count === null
+            ? d.label
+            : `${d.label} <span class="pill-cnt">${d.count}</span>`;
+          btn.onclick = () => {
+            subTab = d.id;
+            page = 1;
+            render();
+          };
+          container.appendChild(btn);
+        });
+      }
+    }
+
+    function getActiveCaseList(geoItems) {
+      const q = searchTxt.toLowerCase();
+      return geoItems.filter(it => {
+        if (mode === '60' || mode === '90') {
+          const b = classifyBucket(it, mode);
+          if (subTab === 'DUE7' && !b.due7) return false;
+          if (subTab === 'LT' && !b.lt) return false;
+          if (subTab === 'MID' && !b.mid) return false;
+          if (subTab === 'GT' && !b.gt) return false;
+        } else {
+          const isGrave = GRAVE_REGEX.test(it.r[6]);
+          if (subTab === 'GRAVE_ONLY' && !isGrave) return false;
+          if (subTab === 'NON_GRAVE' && isGrave) return false;
+        }
+        if (q) {
+          const hay = `${it.r[3]} ${it.r[4]} ${it.r[5]} ${it.r[6]} ${it.r[7]} ${it.r[2]}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }).sort((a, b) => b.days - a.days);
+    }
+
+    function updateHeading(count) {
+      const asOnDisp = formatDMY(asOnInput.value || DEFAULT_AS_ON);
+      const headingEl = document.getElementById('report-heading');
+      const countEl = document.getElementById('record-count-label');
+
+      if (mode === '60' || mode === '90') {
+        const limit = mode === '60' ? 60 : 90;
+        const low = mode === '60' ? 45 : 75;
+        const mapLabel = {
+          'ABSTRACT': `ABSTRACT SUMMARY (${limit} DAYS CASES)`,
+          'DUE7': `UI CASES DUE WITHIN 7 DAYS`,
+          'LT': `UI CASES < ${low} DAYS`,
+          'MID': `UI CASES ${low}–${limit} DAYS`,
+          'GT': `UI CASES > ${limit} DAYS`,
+          'ALL': `ALL ${limit} DAYS CASES`
+        };
+        headingEl.textContent = `NEW CRIMINAL LAWS - ${limit} DAYS INVESTIGATION CASES - ${mapLabel[subTab]} AS ON ${asOnDisp}`;
+      } else {
+        const mapLabel = {
+          'ABSTRACT': 'UI GRAVE & NON-GRAVE ABSTRACT SUMMARY',
+          'GRAVE_ONLY': 'UI GRAVE CASES',
+          'NON_GRAVE': 'UI NON-GRAVE CASES',
+          'ALL': 'ALL UI CASES (GRAVE & NON-GRAVE)'
+        };
+        headingEl.textContent = `NEW CRIMINAL LAWS - ${mapLabel[subTab]} AS ON ${asOnDisp}`;
+      }
+
+      countEl.textContent = subTab === 'ABSTRACT'
+        ? (selSD === 'ALL' ? '5 Sub-Divisions' : `${SUBDIV_META[selSD].ps.length} Police Stations`)
+        : `${count} case(s)`;
+    }
+
+    function renderAbstractTable(baseItems) {
+      const container = document.getElementById('table-container');
+      document.getElementById('pager-bar').style.display = 'none';
+
+      if (mode === '60' || mode === '90') {
+        const limit = mode === '60' ? 60 : 90;
+        const low = mode === '60' ? 45 : 75;
+
+        const isSubDivView = (selSD === 'ALL');
+        const rowsSpec = isSubDivView
+          ? Object.keys(SUBDIV_META).map(sd => ({ label: sd, code: SUBDIV_META[sd].code, sd, ps: null }))
+          : SUBDIV_META[selSD].ps.map(ps => ({ label: ps, code: SUBDIV_META[selSD].code, sd: selSD, ps }));
+
+        let html = `<table>
+          <thead>
+            <tr>
+              <th>S.NO</th>
+              <th>${isSubDivView ? 'SUB-DIVISION' : 'POLICE STATION'}</th>
+              <th>CODE</th>
+              <th>TOTAL CASES</th>
+              <th>UI TOTAL</th>
+              <th>DUE WITHIN 7 DAYS</th>
+              <th>UI &lt; ${low} DAYS</th>
+              <th>UI ${low}–${limit} DAYS</th>
+              <th>UI &gt; ${limit} DAYS</th>
+              <th>PT</th>
+              <th>DISPOSAL</th>
+            </tr>
+          </thead>
+          <tbody>`;
+
+        let tAll = 0, tUi = 0, tDue = 0, tLt = 0, tMid = 0, tGt = 0, tPt = 0, tDisp = 0;
+
+        rowsSpec.forEach((spec, idx) => {
+          const subset = baseItems.filter(it => it.r[1] === spec.sd && (!spec.ps || it.r[3] === spec.ps));
+          let ui = 0, due = 0, lt = 0, mid = 0, gt = 0, pt = 0, disp = 0;
+          subset.forEach(it => {
+            const b = classifyBucket(it, mode);
+            if (b.isUI) ui++;
+            if (b.due7) due++;
+            if (b.lt) lt++;
+            if (b.mid) mid++;
+            if (b.gt) gt++;
+            if (it.r[7] === 'PT') pt++;
+            else if (it.r[7] !== 'UI') disp++;
+          });
+          tAll += subset.length; tUi += ui; tDue += due; tLt += lt; tMid += mid; tGt += gt; tPt += pt; tDisp += disp;
+
+          html += `<tr>
+            <td class="td-center">${idx + 1}</td>
+            <td class="td-left"><span class="clickable-link" data-sd="${spec.sd}" data-ps="${spec.ps || ''}">${spec.label}</span></td>
+            <td class="td-center">${spec.code}</td>
+            <td class="td-center td-bold">${subset.length}</td>
+            <td class="td-center td-bold">${ui}</td>
+            <td class="td-center">${due}</td>
+            <td class="td-center">${lt}</td>
+            <td class="td-center days-warn">${mid}</td>
+            <td class="td-center days-alert">${gt}</td>
+            <td class="td-center">${pt}</td>
+            <td class="td-center">${disp}</td>
+          </tr>`;
+        });
+
+        html += `<tr class="total-row">
+          <td colspan="3" class="td-center">TOTAL</td>
+          <td class="td-center">${tAll}</td>
+          <td class="td-center">${tUi}</td>
+          <td class="td-center">${tDue}</td>
+          <td class="td-center">${tLt}</td>
+          <td class="td-center">${tMid}</td>
+          <td class="td-center">${tGt}</td>
+          <td class="td-center">${tPt}</td>
+          <td class="td-center">${tDisp}</td>
+        </tr></tbody></table>`;
+
+        container.innerHTML = html;
+      } else {
+        // Grave / Non-Grave Abstract
+        const isSubDivView = (selSD === 'ALL');
+        const rowsSpec = isSubDivView
+          ? Object.keys(SUBDIV_META).map(sd => ({ label: sd, code: SUBDIV_META[sd].code, sd, ps: null }))
+          : SUBDIV_META[selSD].ps.map(ps => ({ label: ps, code: SUBDIV_META[selSD].code, sd: selSD, ps }));
+
+        let html = `<table>
+          <thead>
+            <tr>
+              <th>S.NO</th>
+              <th>${isSubDivView ? 'SUB-DIVISION' : 'POLICE STATION'}</th>
+              <th>CODE</th>
+              <th>TOTAL UI CASES</th>
+              <th>GRAVE UI CASES</th>
+              <th>NON-GRAVE UI CASES</th>
+              <th>60 DAYS UI</th>
+              <th>90 DAYS UI</th>
+            </tr>
+          </thead>
+          <tbody>`;
+
+        let tAll = 0, tG = 0, tNg = 0, t60 = 0, t90 = 0;
+        rowsSpec.forEach((spec, idx) => {
+          const subset = baseItems.filter(it => it.r[1] === spec.sd && (!spec.ps || it.r[3] === spec.ps));
+          let g = 0, ng = 0, c60 = 0, c90 = 0;
+          subset.forEach(it => {
+            if (GRAVE_REGEX.test(it.r[6])) g++; else ng++;
+            if (it.r[0] === '60') c60++; else c90++;
+          });
+          tAll += subset.length; tG += g; tNg += ng; t60 += c60; t90 += c90;
+
+          html += `<tr>
+            <td class="td-center">${idx + 1}</td>
+            <td class="td-left"><span class="clickable-link" data-sd="${spec.sd}" data-ps="${spec.ps || ''}">${spec.label}</span></td>
+            <td class="td-center">${spec.code}</td>
+            <td class="td-center td-bold">${subset.length}</td>
+            <td class="td-center days-alert">${g}</td>
+            <td class="td-center">${ng}</td>
+            <td class="td-center">${c60}</td>
+            <td class="td-center">${c90}</td>
+          </tr>`;
+        });
+
+        html += `<tr class="total-row">
+          <td colspan="3" class="td-center">TOTAL</td>
+          <td class="td-center">${tAll}</td>
+          <td class="td-center">${tG}</td>
+          <td class="td-center">${tNg}</td>
+          <td class="td-center">${t60}</td>
+          <td class="td-center">${t90}</td>
+        </tr></tbody></table>`;
+
+        container.innerHTML = html;
+      }
+
+      container.querySelectorAll('.clickable-link').forEach(el => {
+        el.onclick = () => {
+          const sd = el.dataset.sd;
+          const ps = el.dataset.ps;
+          selSD = sd;
+          selSdEl.value = sd;
+          refreshPsDropdown();
+          if (ps) {
+            selPS = ps;
+            selPsEl.value = ps;
+            subTab = mode === 'GRAVE' ? 'ALL' : 'GT';
+          }
+          page = 1;
+          render();
+        };
+      });
+    }
+
+    function renderCasesTable(cases) {
+      const container = document.getElementById('table-container');
+      const pager = document.getElementById('pager-bar');
+      pager.style.display = 'flex';
+
+      const total = cases.length;
+      const totalPages = Math.max(1, Math.ceil(total / perPage));
+      if (page > totalPages) page = totalPages;
+
+      const start = (page - 1) * perPage;
+      const slice = cases.slice(start, start + perPage);
+      const limit = mode === '90' ? 90 : 60;
+
+      let html = `<table>
+        <thead>
+          <tr>
+            <th>S.NO</th>
+            <th>POLICE STATION</th>
+            <th>FIR NO</th>
+            <th>FIR DT</th>
+            <th>ACTS &amp; SEC</th>
+            <th>Days Duration</th>
+            <th>SUB_DIV</th>
+          </tr>
+        </thead>
+        <tbody>`;
+
+      if (slice.length === 0) {
+        html += `<tr><td colspan="7" class="td-center" style="padding:20px; color:#64748b;">No matching records found.</td></tr>`;
+      } else {
+        slice.forEach((it, idx) => {
+          const dClass = it.days > limit ? 'days-alert' : (it.days >= (limit - 15) ? 'days-warn' : '');
+          html += `<tr>
+            <td class="td-center">${start + idx + 1}</td>
+            <td class="td-left">${it.r[3]}</td>
+            <td class="td-center">${it.r[4]}</td>
+            <td class="td-center">${it.r[5]}</td>
+            <td class="td-left">${it.r[6]}</td>
+            <td class="td-center ${dClass}">${it.days}</td>
+            <td class="td-center">${it.r[2]}</td>
+          </tr>`;
+        });
+      }
+
+      html += `</tbody></table>`;
+      container.innerHTML = html;
+
+      document.getElementById('page-summary').textContent = total === 0
+        ? 'Showing 0 to 0 of 0 entries'
+        : `Showing ${start + 1} to ${Math.min(start + perPage, total)} of ${total} entries`;
+      document.getElementById('page-num-text').textContent = `Page ${page} / ${totalPages}`;
+      document.getElementById('btn-prev').disabled = page <= 1;
+      document.getElementById('btn-next').disabled = page >= totalPages;
+    }
+
+    function render() {
+      const baseItems = getModeBaseRows();
+      const geoItems = filterByGeo(baseItems);
+      renderSubTabs(geoItems);
+
+      if (subTab === 'ABSTRACT') {
+        updateHeading(0);
+        renderAbstractTable(baseItems);
+      } else {
+        const cases = getActiveCaseList(geoItems);
+        updateHeading(cases.length);
+        renderCasesTable(cases);
+      }
+    }
+
+    // Event bindings
+    document.querySelectorAll('.p-tab').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.p-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        mode = btn.dataset.mode;
+        if (mode === 'GRAVE') {
+          if (!['ABSTRACT', 'GRAVE_ONLY', 'NON_GRAVE', 'ALL'].includes(subTab)) subTab = 'GRAVE_ONLY';
+        } else {
+          if (!['ABSTRACT', 'DUE7', 'LT', 'MID', 'GT', 'ALL'].includes(subTab)) subTab = 'GT';
+        }
+        page = 1;
+        render();
+      };
+    });
+
+    asOnInput.onchange = () => { page = 1; render(); };
+
+    selSdEl.onchange = () => {
+      selSD = selSdEl.value;
+      selPS = 'ALL';
+      refreshPsDropdown();
+      page = 1;
+      render();
+    };
+
+    selPsEl.onchange = () => {
+      selPS = selPsEl.value;
+      page = 1;
+      render();
+    };
+
+    txtSearchEl.oninput = () => {
+      searchTxt = txtSearchEl.value.trim();
+      page = 1;
+      render();
+    };
+
+    document.getElementById('btn-reset').onclick = () => {
+      selSD = 'ALL';
+      selPS = 'ALL';
+      searchTxt = '';
+      selSdEl.value = 'ALL';
+      refreshPsDropdown();
+      txtSearchEl.value = '';
+      page = 1;
+      render();
+    };
+
+    document.getElementById('btn-back').onclick = () => {
+      if (selPS !== 'ALL') {
+        selPS = 'ALL';
+        selPsEl.value = 'ALL';
+        subTab = 'ABSTRACT';
+      } else if (selSD !== 'ALL') {
+        selSD = 'ALL';
+        selSdEl.value = 'ALL';
+        refreshPsDropdown();
+        subTab = 'ABSTRACT';
+      } else if (subTab !== 'ABSTRACT') {
+        subTab = 'ABSTRACT';
+      }
+      page = 1;
+      render();
+    };
+
+    document.getElementById('btn-prev').onclick = () => { if (page > 1) { page--; render(); } };
+    document.getElementById('btn-next').onclick = () => { page++; render(); };
+    document.getElementById('btn-print').onclick = () => window.print();
+
+    // Download Excel (Current View)
+    document.getElementById('btn-dl-excel').onclick = () => {
+      const baseItems = getModeBaseRows();
+      const geoItems = filterByGeo(baseItems);
+      const cases = getActiveCaseList(geoItems);
+      const rows = cases.map((it, i) => ({
+        'S.NO': i + 1,
+        'POLICE STATION': it.r[3],
+        'FIR NO': it.r[4],
+        'FIR DT': it.r[5],
+        'ACTS & SEC': it.r[6],
+        'Days Duration': it.days,
+        'SUB_DIV': it.r[2],
+        'Stage': it.r[7],
+        'Chargesheet Date': it.r[8]
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'NCL_Report');
+      XLSX.writeFile(wb, `SSS_Police_NCL_${mode}_${subTab}_${selSD}.xlsx`);
+    };
+
+    // Download All Reports (Multi-sheet workbook)
+    document.getElementById('btn-dl-all').onclick = () => {
+      const wb = XLSX.utils.book_new();
+      ['60', '90'].forEach(m => {
+        const limit = m === '60' ? 60 : 90;
+        const items = NCL_DATA.filter(r => r[0] === m).map(r => ({ r, days: calcDaysDuration(r[5]) }));
+        const gtItems = items.filter(it => it.r[7] === 'UI' && it.days > limit).sort((a, b) => b.days - a.days);
+        const sheetRows = gtItems.map((it, i) => ({
+          'S.NO': i + 1,
+          'POLICE STATION': it.r[3],
+          'FIR NO': it.r[4],
+          'FIR DT': it.r[5],
+          'ACTS & SEC': it.r[6],
+          'Days Duration': it.days,
+          'SUB_DIV': it.r[2]
+        }));
+        const ws = XLSX.utils.json_to_sheet(sheetRows);
+        XLSX.utils.book_append_sheet(wb, ws, `UI_GT_${limit}_Days`);
+      });
+      XLSX.writeFile(wb, `SSS_District_All_NCL_Reports_${asOnInput.value}.xlsx`);
+    };
+
+    // Admin Modal Logic
+    const adminModal = document.getElementById('admin-modal');
+    document.getElementById('open-admin-btn').onclick = () => adminModal.classList.add('open');
+    document.getElementById('close-admin-btn').onclick = () => adminModal.classList.remove('open');
+
+    function parseExcelFile(file, catLabel) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = e => {
+          const wb = XLSX.read(e.target.result, { type: 'array' });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const json = XLSX.utils.sheet_to_json(ws, { defval: '' });
+          const mapped = json.map(row => {
+            const rawPs = String(row['POLICE STATION'] || '').trim();
+            const norm = PS_NORMALIZE[rawPs.toLowerCase()] || ['Other', 'OTH', rawPs];
+            return [
+              catLabel,
+              norm[0],
+              norm[1],
+              norm[2],
+              String(row['FIR NO'] || '').trim(),
+              String(row['FIR DT'] || '').trim(),
+              String(row['ACTS & SEC'] || '').trim(),
+              String(row['Stage Of The Case'] || '').trim(),
+              String(row['CHARGESHEET DATE'] || '').trim()
+            ];
+          });
+          resolve(mapped);
+        };
+        reader.onerror = reject;
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    document.getElementById('admin-process-btn').onclick = async () => {
+      const f60 = document.getElementById('admin-file-60').files[0];
+      const f90 = document.getElementById('admin-file-90').files[0];
+      if (!f60 && !f90) {
+        alert('Please select at least one Excel file (NCL 60Days.xlsx or NCL 90 Days.xlsx).');
+        return;
+      }
+      let rows60 = NCL_DATA.filter(r => r[0] === '60');
+      let rows90 = NCL_DATA.filter(r => r[0] === '90');
+      if (f60) rows60 = await parseExcelFile(f60, '60');
+      if (f90) rows90 = await parseExcelFile(f90, '90');
+
+      NCL_DATA = [...rows90, ...rows60];
+      render();
+
+      const jsText =
+        `const DEFAULT_AS_ON = '${asOnInput.value}';\n` +
+        `const SUBDIV_META = ${JSON.stringify(SUBDIV_META)};\n` +
+        `const PS_NORMALIZE = ${JSON.stringify(PS_NORMALIZE)};\n` +
+        `let NCL_DATA = ${JSON.stringify(NCL_DATA)};\n`;
+
+      const blob = new Blob([jsText], { type: 'application/javascript;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'data.js';
+      a.click();
+
+      document.getElementById('admin-status').textContent =
+        `Loaded ${rows60.length} (60d) + ${rows90.length} (90d) records and downloaded updated data.js!`;
+    };
+
+    render();
+  </script>
+</body>
+</html>
